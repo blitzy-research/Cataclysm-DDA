@@ -15,10 +15,7 @@
 
 static const skill_id skill_fabrication( "fabrication" );
 
-// Grant `guy` the enchantment described by `json`, loading it through the production JSON
-// parser so the data-layer contract is exercised rather than bypassed.  enchantment::load
-// treats an unrecognised "value" name as a hard error, so a missing enum-to-string case
-// would surface here as a thrown JsonError rather than as a silent loss of behavior.
+// Load through the production parser so the test covers the JSON enum-token contract.
 static void grant_enchantment( Character &guy, const std::string &json )
 {
     JsonObject jo = json_loader::from_string( json );
@@ -27,12 +24,7 @@ static void grant_enchantment( Character &guy, const std::string &json )
     guy.enchantment_cache->force_add( ench, guy );
 }
 
-// Practice `sk` once for `amount` and return the change in raw practical experience.
-//
-// Focus is re-pinned immediately before the practice call because Character::practice drains
-// the focus pool, costing roughly a point of displayed focus per call at these magnitudes.
-// Letting focus decay would scale a later measurement by 99/100 instead of by 1 and so break
-// the exact comparisons below.
+// Re-pin focus because each practice call drains it and would skew later XP deltas.
 static int practice_xp_delta( Character &guy, const skill_id &sk, int amount )
 {
     guy.set_focus( 100 );
@@ -43,8 +35,7 @@ static int practice_xp_delta( Character &guy, const skill_id &sk, int amount )
     return after - before;
 }
 
-// Raw theoretical (knowledge) experience, the second observable the requirement names.  Both
-// observables must be read raw; the scaled forms divide by a level-dependent factor.
+// Read raw knowledge XP so level scaling cannot distort the measured delta.
 static int knowledge_xp( const Character &guy, const skill_id &sk )
 {
     return guy.get_skill_level_object( sk ).knowledgeExperience( true );
@@ -58,13 +49,7 @@ TEST_CASE( "Enchantment_SKILL_TRAINING_MULTIPLIER_test", "[magic][enchantments][
     // test must start from the identity default whatever ran before it in the same binary.
     guy.recalculate_enchantment_cache();
 
-    // The enchantment values granted below are injected straight into the avatar's cache, and
-    // the avatar outlives this test case.  Neither clear_avatar() nor Catch2's own listeners
-    // drop an injected value, so cleanup has to be unconditional rather than a statement at
-    // the end of the body: a failed REQUIRE inside a helper, or a throw out of production
-    // practice code, would otherwise leave a stale multiplier visible to every later test in
-    // the same binary.  Restoring from a scope guard covers the normal path and every
-    // unwinding path with one construct.
+    // Restore the shared avatar's cache on every exit so no injected value leaks to a later test.
     const on_out_of_scope restore_enchantment_cache( [&guy]() {
         guy.recalculate_enchantment_cache();
     } );
@@ -116,9 +101,7 @@ TEST_CASE( "Enchantment_SKILL_TRAINING_MULTIPLIER_test", "[magic][enchantments][
     CHECK( restored == baseline );
     CHECK( knowledge_restored == knowledge_baseline );
 
-    // The modifier is applied upstream of both positive-amount guards in Character::practice,
-    // so an enchantment that scales training to zero or below is filtered out instead of
-    // driving a non-positive value into SkillLevel::train, which would report an error.
+    // Zeroed XP must stop at Character::practice's positive-amount guards before training.
     INFO( "A multiply of -1.0 suppresses the gain rather than reaching SkillLevel::train" );
     const std::string suppress_json =
         R"({ "values": [ { "value": "SKILL_TRAINING_MULTIPLIER", "multiply": -1.0 } ] })";
@@ -128,11 +111,7 @@ TEST_CASE( "Enchantment_SKILL_TRAINING_MULTIPLIER_test", "[magic][enchantments][
     CAPTURE( suppressed );
     CHECK( suppressed == 0 );
 
-    // A multiply below -1.0 exercises a different intermediate value: the modified amount comes
-    // out negative rather than exactly zero.  The same two guards filter it, so SkillLevel::train
-    // still never sees the negative amount that its own "train() called with negative xp"
-    // diagnostic exists to report.  The cache is rebuilt first because force_add accumulates
-    // multipliers additively, which would otherwise fold this value into the previous one.
+    // force_add accumulates multipliers, so clear the prior -1.0 before adding -2.0.
     INFO( "A multiply below -1.0 is filtered by the same guards" );
     guy.recalculate_enchantment_cache();
     const std::string negative_json =
@@ -143,16 +122,11 @@ TEST_CASE( "Enchantment_SKILL_TRAINING_MULTIPLIER_test", "[magic][enchantments][
     CAPTURE( negated );
     CHECK( negated == 0 );
 
-    // All of the above is reachable only through the exact token.  enchantment::load rejects an
-    // unrecognised value name outright instead of dropping it silently, so a lost or misspelled
-    // enum-to-string case cannot quietly degrade this enchantment into a no-op.
+    // Invalid enum tokens must fail loading rather than silently becoming no-ops.
     INFO( "An unrecognised value name is rejected rather than ignored" );
     const std::string unknown_json =
         R"({ "values": [ { "value": "SKILL_TRAINING_MULTIPLIER_", "multiply": 1.0 } ] })";
     JsonObject unknown_jo = json_loader::from_string( unknown_json );
     enchantment unknown_ench;
     CHECK_THROWS( unknown_ench.load( unknown_jo ) );
-
-    // restore_enchantment_cache drops every injected value as this scope ends, on this path and
-    // on each early exit above, so nothing leaks into the tests that run after this one.
 }
