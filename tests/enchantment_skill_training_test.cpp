@@ -1,3 +1,5 @@
+#include <functional>
+#include <memory>
 #include <string>
 
 #include "cata_catch.h"
