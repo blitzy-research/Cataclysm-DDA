@@ -93,9 +93,15 @@ TEST_CASE( "Enchantment_SKILL_TRAINING_MULTIPLIER_test", "[magic][enchantments][
     INFO( "Rebuilding the enchantment cache drops the granted value" );
     guy.recalculate_enchantment_cache();
 
+    knowledge_mark = knowledge_xp( guy, skill_fabrication );
     const int restored = practice_xp_delta( guy, skill_fabrication, 10 );
+    const int knowledge_restored = knowledge_xp( guy, skill_fabrication ) - knowledge_mark;
     CAPTURE( restored );
+    CAPTURE( knowledge_restored );
+    // The identity default is a property of the absent-key accessors rather than of a branch
+    // written for it, so it is asserted on both observables rather than assumed.
     CHECK( restored == baseline );
+    CHECK( knowledge_restored == knowledge_baseline );
 
     // The modifier is applied upstream of both positive-amount guards in Character::practice,
     // so an enchantment that scales training to zero or below is filtered out instead of
