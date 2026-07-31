@@ -178,6 +178,7 @@ namespace io
             case enchant_vals::mod::TOTAL_WEIGHT: return "TOTAL_WEIGHT";
             case enchant_vals::mod::FUEL_USAGE: return "FUEL_USAGE";
             case enchant_vals::mod::TURNING_DIFFICULTY: return "TURNING_DIFFICULTY";
+            case enchant_vals::mod::SKILL_TRAINING_MULTIPLIER: return "SKILL_TRAINING_MULTIPLIER";
             case enchant_vals::mod::NUM_MOD: break;
         }
         cata_fatal( "Invalid enchant_vals::mod" );
