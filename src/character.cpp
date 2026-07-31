@@ -2548,6 +2548,8 @@ bool Character::practice( const skill_id &id, int amount, int cap, bool suppress
     const skill_id savantSkill = isSavant ? highest_skill() : skill_id::NULL_ID();
 
     amount = adjust_for_focus( std::min( 1000, amount ) ) * 100.0f;
+    amount = enchantment_cache->modify_value( enchant_vals::mod::SKILL_TRAINING_MULTIPLIER,
+             amount );
 
     if( has_trait( trait_PACIFIST ) && skill.is_combat_skill() ) {
         amount /= 3.0f;
