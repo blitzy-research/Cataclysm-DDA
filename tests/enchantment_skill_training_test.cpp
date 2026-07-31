@@ -1,7 +1,7 @@
-#include <memory>
 #include <string>
 
 #include "cata_catch.h"
+#include "cata_scope_helpers.h"
 #include "character.h"
 #include "flexbuffer_json.h"
 #include "json_loader.h"
@@ -55,6 +55,17 @@ TEST_CASE( "Enchantment_SKILL_TRAINING_MULTIPLIER_test", "[magic][enchantments][
     // clear_avatar() does not rebuild the enchantment cache, so rebuild it explicitly: this
     // test must start from the identity default whatever ran before it in the same binary.
     guy.recalculate_enchantment_cache();
+
+    // The enchantment values granted below are injected straight into the avatar's cache, and
+    // the avatar outlives this test case.  Neither clear_avatar() nor Catch2's own listeners
+    // drop an injected value, so cleanup has to be unconditional rather than a statement at
+    // the end of the body: a failed REQUIRE inside a helper, or a throw out of production
+    // practice code, would otherwise leave a stale multiplier visible to every later test in
+    // the same binary.  Restoring from a scope guard covers the normal path and every
+    // unwinding path with one construct.
+    const on_out_of_scope restore_enchantment_cache( [&guy]() {
+        guy.recalculate_enchantment_cache();
+    } );
 
     // Preconditions the expected values depend on.  fabrication is a non-combat skill, so the
     // PACIFIST branch stays inert, and a cleared avatar carries no traits, so SAVANT does too.
@@ -115,6 +126,31 @@ TEST_CASE( "Enchantment_SKILL_TRAINING_MULTIPLIER_test", "[magic][enchantments][
     CAPTURE( suppressed );
     CHECK( suppressed == 0 );
 
-    // Leave nothing behind: clear_avatar() would not drop a directly injected value.
+    // A multiply below -1.0 exercises a different intermediate value: the modified amount comes
+    // out negative rather than exactly zero.  The same two guards filter it, so SkillLevel::train
+    // still never sees the negative amount that its own "train() called with negative xp"
+    // diagnostic exists to report.  The cache is rebuilt first because force_add accumulates
+    // multipliers additively, which would otherwise fold this value into the previous one.
+    INFO( "A multiply below -1.0 is filtered by the same guards" );
     guy.recalculate_enchantment_cache();
+    const std::string negative_json =
+        R"({ "values": [ { "value": "SKILL_TRAINING_MULTIPLIER", "multiply": -2.0 } ] })";
+    grant_enchantment( guy, negative_json );
+
+    const int negated = practice_xp_delta( guy, skill_fabrication, 10 );
+    CAPTURE( negated );
+    CHECK( negated == 0 );
+
+    // All of the above is reachable only through the exact token.  enchantment::load rejects an
+    // unrecognised value name outright instead of dropping it silently, so a lost or misspelled
+    // enum-to-string case cannot quietly degrade this enchantment into a no-op.
+    INFO( "An unrecognised value name is rejected rather than ignored" );
+    const std::string unknown_json =
+        R"({ "values": [ { "value": "SKILL_TRAINING_MULTIPLIER_", "multiply": 1.0 } ] })";
+    JsonObject unknown_jo = json_loader::from_string( unknown_json );
+    enchantment unknown_ench;
+    CHECK_THROWS( unknown_ench.load( unknown_jo ) );
+
+    // restore_enchantment_cache drops every injected value as this scope ends, on this path and
+    // on each early exit above, so nothing leaks into the tests that run after this one.
 }
