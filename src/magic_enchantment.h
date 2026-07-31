@@ -153,6 +153,7 @@ enum class mod : int {
     TOTAL_WEIGHT,
     FUEL_USAGE,
     TURNING_DIFFICULTY,
+    SKILL_TRAINING_MULTIPLIER,
     NUM_MOD
 };
 } // namespace enchant_vals
